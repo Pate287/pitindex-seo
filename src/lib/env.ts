@@ -17,6 +17,9 @@ const serverSchema = z.object({
   QUEUE_DB_FILE_NAME: z.string(),
   ERRORS_DB_FILE_NAME: z.string(),
   FIRECRAWL_API_KEY: z.string(),
+  // IndexNow key for fast search engine crawl notification
+  // Replace placeholder with real key from https://www.indexnow.org/
+  INDEXNOW_KEY: z.string().default("pitindex-indexnow-key-replace-me"),
 });
 
 const schema = serverSchema.extend(publicSchema.shape);

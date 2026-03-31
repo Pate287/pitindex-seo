@@ -551,3 +551,170 @@ export async function getScrapeLogs(input?: { limit?: number }) {
 export async function getPagePreview(input: { pageId: string }) {
   return db.page.findUnique({ where: { id: input.pageId } });
 }
+
+// ─── Export / Publish Pipeline ────────────────────────────────────────────────
+
+/**
+ * Export all approved pages as a structured JSON payload ready for Next.js
+ * static generation import on pitindex.com.
+ */
+export async function exportApprovedPages(input?: { pageType?: string; limit?: number }) {
+  const where: Record<string, unknown> = { status: "approved" };
+  if (input?.pageType) where.pageType = input.pageType;
+
+  const pages = await db.page.findMany({
+    where,
+    orderBy: { createdAt: "asc" },
+    ...(input?.limit ? { take: input.limit } : {}),
+  });
+
+  const exportedPages = pages.map((p) => ({
+    slug: p.slug,
+    urlPath: p.urlPath,
+    pageType: p.pageType,
+    title: p.title,
+    metaDescription: p.metaDescription,
+    h1: p.h1,
+    bodyContent: p.bodyContent,
+    targetKeyword: p.targetKeyword,
+    cut: p.cut,
+    citySlug: p.citySlug,
+    confidenceScore: p.confidenceScore,
+    dataJson: (() => {
+      try {
+        return p.dataJson ? (JSON.parse(p.dataJson) as unknown) : null;
+      } catch {
+        return p.dataJson;
+      }
+    })(),
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  }));
+
+  return {
+    exportedAt: new Date().toISOString(),
+    totalPages: exportedPages.length,
+    pages: exportedPages,
+  };
+}
+
+/**
+ * Mark pages as published, then notify IndexNow for fast search engine pickup.
+ *
+ * IndexNow key must be configured in INDEXNOW_KEY env var AND hosted at:
+ *   https://pitindex.com/<key>.txt  (file content = the key itself)
+ * Get a key at: https://www.indexnow.org/
+ */
+export async function publishPages(input: { pageIds: string[] }) {
+  if (input.pageIds.length === 0) return { published: 0, pageIds: [], indexNowSubmitted: false, indexNowError: null };
+
+  const publishedAt = new Date();
+
+  // Mark all as published
+  await db.page.updateMany({
+    where: { id: { in: input.pageIds } },
+    data: { status: "published", publishedAt },
+  });
+
+  // Fetch full records for IndexNow submission
+  const publishedPages = await db.page.findMany({
+    where: { id: { in: input.pageIds } },
+    select: { id: true, urlPath: true },
+  });
+
+  // Submit to IndexNow
+  const indexNowKey = env.INDEXNOW_KEY;
+  const host = "pitindex.com";
+  const urls = publishedPages.map((p) => `https://${host}${p.urlPath}`);
+  let indexNowSubmitted = false;
+  let indexNowError: string | null = null;
+
+  try {
+    const response = await fetch("https://api.indexnow.org/indexnow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: JSON.stringify({
+        host,
+        key: indexNowKey,
+        keyLocation: `https://${host}/${indexNowKey}.txt`,
+        urlList: urls,
+      }),
+    });
+
+    if (response.ok || response.status === 202) {
+      indexNowSubmitted = true;
+      // Mark indexNowSubmitted on each page
+      await db.page.updateMany({
+        where: { id: { in: input.pageIds } },
+        data: { indexNowSubmitted: true },
+      });
+    } else {
+      indexNowError = `IndexNow returned ${response.status}: ${await response.text()}`;
+    }
+  } catch (err) {
+    // IndexNow failure doesn't block publish — pages are still marked published
+    indexNowError = err instanceof Error ? err.message : String(err);
+    console.error("[publishPages] IndexNow submission failed:", indexNowError);
+  }
+
+  return {
+    published: input.pageIds.length,
+    pageIds: input.pageIds,
+    indexNowSubmitted,
+    indexNowError,
+  };
+}
+
+/**
+ * Generate an XML sitemap for all published pages on pitindex.com.
+ */
+export async function generateSitemap() {
+  const pages = await db.page.findMany({
+    where: { status: "published" },
+    select: { urlPath: true, updatedAt: true, pageType: true },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  const urlEntries = pages
+    .map((p) => {
+      const lastmod = p.updatedAt.toISOString().split("T")[0];
+      // cut-in-city pages are higher priority (more search volume)
+      const priority = p.pageType === "cut-in-city" ? "0.8" : "0.7";
+      return `  <url>
+    <loc>https://pitindex.com${p.urlPath}</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>${priority}</priority>
+  </url>`;
+    })
+    .join("\n");
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urlEntries}
+</urlset>`;
+
+  return { xml, urlCount: pages.length };
+}
+
+/**
+ * Fetch approved-but-not-yet-published pages (for the Publish tab UI).
+ */
+export async function getApprovedUnpublished(input?: { limit?: number }) {
+  return db.page.findMany({
+    where: { status: "approved" },
+    orderBy: { createdAt: "asc" },
+    take: input?.limit ?? 200,
+    select: {
+      id: true,
+      slug: true,
+      urlPath: true,
+      title: true,
+      pageType: true,
+      confidenceScore: true,
+      cut: true,
+      citySlug: true,
+      createdAt: true,
+    },
+  });
+}

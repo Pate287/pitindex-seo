@@ -503,5 +503,70 @@ export declare function getPagePreview(input: {
 	publishedAt: Date | null;
 	indexNowSubmitted: boolean;
 } | null>;
+/**
+ * Export all approved pages as a structured JSON payload ready for Next.js
+ * static generation import on pitindex.com.
+ */
+export declare function exportApprovedPages(input?: {
+	pageType?: string;
+	limit?: number;
+}): Promise<{
+	exportedAt: string;
+	totalPages: number;
+	pages: {
+		slug: string;
+		urlPath: string;
+		pageType: string;
+		title: string;
+		metaDescription: string | null;
+		h1: string | null;
+		bodyContent: string | null;
+		targetKeyword: string | null;
+		cut: string | null;
+		citySlug: string | null;
+		confidenceScore: number;
+		dataJson: unknown;
+		createdAt: string;
+		updatedAt: string;
+	}[];
+}>;
+/**
+ * Mark pages as published, then notify IndexNow for fast search engine pickup.
+ *
+ * IndexNow key must be configured in INDEXNOW_KEY env var AND hosted at:
+ *   https://pitindex.com/<key>.txt  (file content = the key itself)
+ * Get a key at: https://www.indexnow.org/
+ */
+export declare function publishPages(input: {
+	pageIds: string[];
+}): Promise<{
+	published: number;
+	pageIds: string[];
+	indexNowSubmitted: boolean;
+	indexNowError: string | null;
+}>;
+/**
+ * Generate an XML sitemap for all published pages on pitindex.com.
+ */
+export declare function generateSitemap(): Promise<{
+	xml: string;
+	urlCount: number;
+}>;
+/**
+ * Fetch approved-but-not-yet-published pages (for the Publish tab UI).
+ */
+export declare function getApprovedUnpublished(input?: {
+	limit?: number;
+}): Promise<{
+	id: string;
+	slug: string;
+	createdAt: Date;
+	citySlug: string | null;
+	pageType: string;
+	urlPath: string;
+	title: string;
+	cut: string | null;
+	confidenceScore: number;
+}[]>;
 
 export {};

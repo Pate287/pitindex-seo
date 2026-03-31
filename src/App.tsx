@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { Checkbox } from "@/components/ui/checkbox";
 
 type Page = {
   id: string;
@@ -449,6 +450,268 @@ function PipelineTab() {
   );
 }
 
+type ApprovedPage = {
+  id: string;
+  slug: string;
+  urlPath: string;
+  title: string;
+  pageType: string;
+  confidenceScore: number;
+  cut: string | null;
+  citySlug: string | null;
+  createdAt: Date | string;
+};
+
+function PublishTab() {
+  const qc = useQueryClient();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [publishResult, setPublishResult] = useState<{
+    published: number;
+    indexNowSubmitted: boolean;
+    indexNowError: string | null;
+  } | null>(null);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [sitemapStatus, setSitemapStatus] = useState<string | null>(null);
+
+  const { data: approvedPages = [], isLoading } = useQuery({
+    queryKey: ["approved-unpublished"],
+    queryFn: () => rpc.getApprovedUnpublished({ limit: 200 }),
+  });
+
+  const { data: stats } = useQuery({
+    queryKey: ["stats"],
+    queryFn: () => rpc.getPageStats(),
+  });
+
+  const pages = approvedPages as ApprovedPage[];
+  const allSelected = pages.length > 0 && selectedIds.size === pages.length;
+
+  function toggleAll() {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(pages.map((p) => p.id)));
+    }
+  }
+
+  function toggleOne(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const publishMutation = useMutation({
+    mutationFn: (pageIds: string[]) => rpc.publishPages({ pageIds }),
+    onSuccess: (result) => {
+      const r = result as { published: number; indexNowSubmitted: boolean; indexNowError: string | null };
+      setPublishResult(r);
+      setSelectedIds(new Set());
+      qc.invalidateQueries({ queryKey: ["approved-unpublished"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+
+  async function handleExport() {
+    setExportStatus("Exporting…");
+    try {
+      const data = await rpc.exportApprovedPages();
+      const d = data as { exportedAt: string; totalPages: number; pages: unknown[] };
+      const json = JSON.stringify(d, null, 2);
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const date = new Date().toISOString().split("T")[0];
+      a.href = url;
+      a.download = `pitindex-pages-export-${date}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExportStatus(`✓ Exported ${d.totalPages} pages`);
+    } catch (err) {
+      setExportStatus(`✗ Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function handleSitemap() {
+    setSitemapStatus("Generating…");
+    try {
+      const data = await rpc.generateSitemap();
+      const d = data as { xml: string; urlCount: number };
+      const blob = new Blob([d.xml], { type: "application/xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "sitemap.xml";
+      a.click();
+      URL.revokeObjectURL(url);
+      setSitemapStatus(`✓ Sitemap generated with ${d.urlCount} URL${d.urlCount !== 1 ? "s" : ""}`);
+    } catch (err) {
+      setSitemapStatus(`✗ Sitemap failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  const publishedCount = (stats as Stats | undefined)?.published ?? 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Section A: JSON Export */}
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-white">Export Approved Pages</CardTitle>
+          <CardDescription className="text-xs text-zinc-500">
+            Download a JSON file with all approved pages — ready to import into pitindex.com Next.js
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              className="bg-orange-600 hover:bg-orange-700 text-white"
+              onClick={() => void handleExport()}
+            >
+              ↓ Export Approved Pages to JSON
+            </Button>
+            {exportStatus && (
+              <span className={`text-xs font-mono ${exportStatus.startsWith("✓") ? "text-green-400" : exportStatus === "Exporting…" ? "text-zinc-400" : "text-red-400"}`}>
+                {exportStatus}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-zinc-500">
+            JSON export includes: slug, urlPath, title, metaDescription, h1, bodyContent (markdown), targetKeyword, dataJson, and all SEO fields.
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* Section B: Mark as Published */}
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-white">Mark as Published</CardTitle>
+          <CardDescription className="text-xs text-zinc-500">
+            After pages are live on pitindex.com, mark them published here. This submits URLs to IndexNow for fast indexing.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {publishResult && (
+            <div className={`border rounded-lg p-3 text-sm font-mono space-y-1 ${publishResult.published > 0 ? "bg-green-950/40 border-green-800 text-green-400" : "bg-zinc-800 border-zinc-700 text-zinc-300"}`}>
+              <div>✓ Marked {publishResult.published} page{publishResult.published !== 1 ? "s" : ""} as published</div>
+              {publishResult.indexNowSubmitted && (
+                <div className="text-xs opacity-80">✓ IndexNow: URLs submitted for fast crawl</div>
+              )}
+              {publishResult.indexNowError && (
+                <div className="text-xs text-yellow-400">⚠ IndexNow: {publishResult.indexNowError}</div>
+              )}
+              {!publishResult.indexNowSubmitted && !publishResult.indexNowError && (
+                <div className="text-xs text-zinc-400">IndexNow: skipped (placeholder key — update INDEXNOW_KEY in env)</div>
+              )}
+            </div>
+          )}
+
+          {isLoading ? (
+            <div className="text-xs text-zinc-500 py-4 text-center">Loading…</div>
+          ) : pages.length === 0 ? (
+            <div className="text-xs text-zinc-500 py-4 text-center">No approved pages waiting to be published</div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-zinc-300">
+                  <Checkbox
+                    checked={allSelected}
+                    onCheckedChange={toggleAll}
+                    className="border-zinc-600"
+                  />
+                  Select all ({pages.length})
+                </label>
+                <Button
+                  size="sm"
+                  className="bg-blue-600 hover:bg-blue-700 text-white"
+                  onClick={() => publishMutation.mutate(Array.from(selectedIds))}
+                  disabled={selectedIds.size === 0 || publishMutation.isPending}
+                >
+                  {publishMutation.isPending
+                    ? "Publishing…"
+                    : `Publish Selected (${selectedIds.size})`}
+                </Button>
+              </div>
+
+              <ScrollArea className="h-64 border border-zinc-800 rounded-lg">
+                <div className="divide-y divide-zinc-800">
+                  {pages.map((page) => (
+                    <label
+                      key={page.id}
+                      className="flex items-start gap-3 px-3 py-2.5 hover:bg-zinc-800/40 cursor-pointer"
+                    >
+                      <Checkbox
+                        checked={selectedIds.has(page.id)}
+                        onCheckedChange={() => toggleOne(page.id)}
+                        className="border-zinc-600 mt-0.5"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-medium text-zinc-200 truncate">{page.title}</div>
+                        <div className="text-xs text-zinc-500 font-mono mt-0.5">{page.urlPath}</div>
+                      </div>
+                      <span className={`text-xs px-1.5 py-0.5 rounded shrink-0 ${
+                        page.pageType === "cut-in-city"
+                          ? "bg-orange-900/40 text-orange-400"
+                          : "bg-purple-900/40 text-purple-400"
+                      }`}>
+                        {page.pageType === "cut-in-city" ? "cut" : "delivery"}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </ScrollArea>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Section C: Sitemap */}
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm text-white">Sitemap</CardTitle>
+          <CardDescription className="text-xs text-zinc-500">
+            Generate an XML sitemap for all published pages — submit to Google Search Console
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-zinc-600 text-zinc-300 hover:bg-zinc-800"
+              onClick={() => void handleSitemap()}
+            >
+              ↓ Generate sitemap.xml
+            </Button>
+            {sitemapStatus && (
+              <span className={`text-xs font-mono ${sitemapStatus.startsWith("✓") ? "text-green-400" : sitemapStatus === "Generating…" ? "text-zinc-400" : "text-red-400"}`}>
+                {sitemapStatus}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-zinc-500">
+            {publishedCount > 0
+              ? `${publishedCount} published page${publishedCount !== 1 ? "s" : ""} will be included.`
+              : "No published pages yet — publish pages above first."}
+            {" "}Upload sitemap.xml to pitindex.com/public and submit to{" "}
+            <a
+              href="https://search.google.com/search-console"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-400 underline"
+            >
+              Google Search Console
+            </a>.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 function RestaurantsTab() {
   const { data: restaurants = [] } = useQuery({
     queryKey: ["restaurants"],
@@ -528,6 +791,9 @@ export default function App() {
             <TabsTrigger value="restaurants" className="data-[state=active]:bg-zinc-800 data-[state=active]:text-white text-zinc-400 text-sm">
               Restaurants
             </TabsTrigger>
+            <TabsTrigger value="publish" className="data-[state=active]:bg-zinc-800 data-[state=active]:text-white text-zinc-400 text-sm">
+              Publish {stats && (stats as Stats).approved > 0 ? `(${(stats as Stats).approved})` : ""}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="pipeline">
@@ -540,6 +806,10 @@ export default function App() {
 
           <TabsContent value="restaurants">
             <RestaurantsTab />
+          </TabsContent>
+
+          <TabsContent value="publish">
+            <PublishTab />
           </TabsContent>
         </Tabs>
       </div>
