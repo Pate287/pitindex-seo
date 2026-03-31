@@ -1,7 +1,7 @@
 {
   "name": "full-stack-app-template",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev:vite": "vite --host 0.0.0.0 2>&1 | tee -a vite-dev.log",
@@ -29,8 +29,10 @@
   },
   "dependencies": {
     "@adaptive-ai/sdk": "0.1.35",
+    "@ai-sdk/openai": "^3.0.49",
     "@hono/node-server": "^1.19.11",
     "@hookform/resolvers": "^5.1.1",
+    "@mendable/firecrawl-js": "^4.18.0",
     "@prisma/adapter-better-sqlite3": "^6.18.0",
     "@prisma/client": "^6.7.0",
     "@radix-ui/react-accordion": "^1.2.11",
@@ -61,6 +63,7 @@
     "@radix-ui/react-tooltip": "^1.2.7",
     "@tailwindcss/vite": "^4.1.11",
     "@tanstack/react-query": "^5.83.0",
+    "ai": "^6.0.141",
     "better-sqlite3": "^12.5.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -80,6 +83,7 @@
     "react-hook-form": "^7.60.0",
     "react-resizable-panels": "^3.0.3",
     "recharts": "^2.15.4",
+    "slugify": "^1.6.8",
     "sonner": "^2.0.6",
     "superjson": "^2.2.2",
     "tailwind-merge": "^3.3.1",
@@ -89,9 +93,9 @@
     "zod": "^4.0.5"
   },
   "peerDependencies": {
-    "openai": "~4.42.0",
     "@trpc/client": "^10.11.0",
-    "@trpc/server": "^10.11.0"
+    "@trpc/server": "^10.11.0",
+    "openai": "~4.42.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",

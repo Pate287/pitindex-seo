@@ -15,6 +15,158 @@ model User {
   name   String?
   image  String?
   handle String?
+}
 
-  // Additional columns can be added here
+// Core restaurant data pulled from Firecrawl
+model Restaurant {
+  id                  String   @id @default(cuid())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  // Identity
+  name                String
+  slug                String   @unique
+  city                String
+  citySlug            String
+  region              String   // Central TX | Hill Country | North TX | Gulf Coast | South TX | West TX
+  address             String?
+  phone               String?
+  website             String?
+
+  // Hours
+  hoursOpen           String?
+  hoursClose          String?
+  hoursDays           String?  // JSON array of days
+
+  // Experience
+  waitTimeTypical     String?
+  reservations        Boolean  @default(false)
+  onlineOrdering      Boolean  @default(false)
+  shipsNationally     Boolean  @default(false)
+  goldbelly_url       String?
+  cashOnly            Boolean  @default(false)
+  pitType             String?  // offset | direct heat | cabinet smoker | mixed
+  woodType            String?  // post oak | pecan | hickory | mesquite | mixed
+  parking             String?  // easy | moderate | difficult | street only
+  seating             String?  // indoor | outdoor | both | counter | none
+
+  // Ratings
+  yelpStars           Float?
+  yelpReviewCount     Int?
+  googleStars         Float?
+  googleReviewCount   Int?
+  texasMonthlyRank    Int?
+  texasMonthlyYear    Int?
+  michelinStarred     Boolean  @default(false)
+
+  // Menu pricing (per lb unless noted)
+  brisketPrice        Float?
+  ribsPrice           Float?
+  pulledPorkPrice     Float?
+  turkeyPrice         Float?
+  sausagePrice        Float?   // per link
+  signatureItem       String?
+  mustOrder           String?  // JSON array
+  sides               String?  // JSON array
+  priceTier           String?  // $ | $$ | $$$ | $$$$
+
+  // PitIndex data
+  pitindexVoteCount   Int      @default(0)
+  pitindexRank        Int?
+  availableForDrop    Boolean  @default(false)
+
+  // Scrape metadata
+  dataSource          String?  // texasmonthly | firecrawl | manual
+  dataConfidence      Float    @default(0) // 0-1, low = needs human review
+  lastScrapedAt       DateTime?
+
+  pages               Page[]
+  scrapeLogs          ScrapeLog[]
+}
+
+// Texas cities for programmatic page generation
+model TxCity {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  slug      String   @unique
+  county    String?
+  region    String?
+  population Int?
+  hasBbqScene Boolean @default(true)
+  pages     Page[]
+}
+
+// Generated SEO pages
+model Page {
+  id              String   @id @default(cuid())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Page identity
+  pageType        String   // cut-in-city | delivery-city | restaurant | comparison | neighborhood
+  slug            String   @unique
+  urlPath         String   @unique
+
+  // Content
+  title           String
+  metaDescription String?
+  h1              String?
+  bodyContent     String?  // AI-generated markdown
+  dataJson        String?  // JSON snapshot of structured data used
+
+  // SEO
+  targetKeyword   String?
+  secondaryKeywords String? // JSON array
+  internalLinks   String?  // JSON array of {text, path}
+
+  // Cut-in-city specific
+  cut             String?  // brisket | ribs | pulled_pork | turkey | sausage | beef_ribs
+  citySlug        String?
+  city            TxCity?  @relation(fields: [citySlug], references: [slug])
+
+  // Restaurant reference (optional)
+  restaurantId    String?
+  restaurant      Restaurant? @relation(fields: [restaurantId], references: [id])
+
+  // Review status
+  status          String   @default("pending") // pending | approved | published | rejected
+  reviewNotes     String?
+  reviewedAt      DateTime?
+  reviewedBy      String?
+
+  // Confidence score (below threshold → manual review queue)
+  confidenceScore Float    @default(0)
+  flaggedForReview Boolean @default(false)
+  flagReason      String?
+
+  // Publishing
+  publishedAt     DateTime?
+  indexNowSubmitted Boolean @default(false)
+}
+
+// Scrape job log
+model ScrapeLog {
+  id           String   @id @default(cuid())
+  createdAt    DateTime @default(now())
+  source       String   // texasmonthly | yelp | goldbelly | manual
+  url          String
+  status       String   // success | failed | partial
+  restaurantId String?
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id])
+  recordsFound Int      @default(0)
+  errorMessage String?
+  rawData      String?  // JSON of raw scraped data
+}
+
+// Generation job queue
+model GenerationJob {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  jobType     String   // scrape | generate | publish
+  status      String   @default("pending") // pending | running | done | failed
+  progress    Int      @default(0)
+  total       Int      @default(0)
+  errorMessage String?
+  metadata    String?  // JSON
 }
