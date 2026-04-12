@@ -20,6 +20,12 @@ const serverSchema = z.object({
   // IndexNow key for fast search engine crawl notification
   // Replace placeholder with real key from https://www.indexnow.org/
   INDEXNOW_KEY: z.string().default("pitindex-indexnow-key-replace-me"),
+  // X (Twitter) API credentials for auto-posting on publish
+  // Get keys at: https://developer.x.com/en/portal/dashboard
+  X_API_KEY: z.string().default(""),
+  X_API_SECRET: z.string().default(""),
+  X_ACCESS_TOKEN: z.string().default(""),
+  X_ACCESS_TOKEN_SECRET: z.string().default(""),
 });
 
 const schema = serverSchema.extend(publicSchema.shape);

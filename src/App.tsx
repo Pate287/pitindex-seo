@@ -462,6 +462,24 @@ type ApprovedPage = {
   createdAt: Date | string;
 };
 
+function buildDefaultTweet(pages: ApprovedPage[]): string {
+  if (pages.length === 0) return "";
+  if (pages.length === 1) {
+    const p = pages[0];
+    const url = `https://pitindex.com${p.urlPath}`;
+    if (p.pageType === "delivery-city") {
+      return `BBQ delivery in ${p.citySlug?.replace(/-/g, " ")} is now on PitIndex — get Franklin, La Barbecue & more delivered. ${url}`;
+    }
+    return `New on PitIndex: best ${p.cut ?? "BBQ"} in ${p.citySlug?.replace(/-/g, " ")} — ranked by the community, real prices. ${url}`;
+  }
+  const cutCities = pages.filter((p) => p.pageType === "cut-in-city");
+  const delivery = pages.filter((p) => p.pageType === "delivery-city");
+  const parts: string[] = [];
+  if (cutCities.length > 0) parts.push(`${cutCities.length} new "best BBQ" pages`);
+  if (delivery.length > 0) parts.push(`${delivery.length} delivery city pages`);
+  return `Just published ${parts.join(" + ")} on PitIndex — community-ranked Texas BBQ, real prices and delivery options. pitindex.com`;
+}
+
 function PublishTab() {
   const qc = useQueryClient();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -472,6 +490,9 @@ function PublishTab() {
   } | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [sitemapStatus, setSitemapStatus] = useState<string | null>(null);
+  const [postToXEnabled, setPostToXEnabled] = useState(false);
+  const [tweetText, setTweetText] = useState("");
+  const [xPostStatus, setXPostStatus] = useState<string | null>(null);
 
   const { data: approvedPages = [], isLoading } = useQuery({
     queryKey: ["approved-unpublished"],
@@ -483,14 +504,24 @@ function PublishTab() {
     queryFn: () => rpc.getPageStats(),
   });
 
+  const { data: xStatus } = useQuery({
+    queryKey: ["x-account-status"],
+    queryFn: () => rpc.getXAccountStatus(),
+  });
+
+  const xConnected = (xStatus as { connected: boolean } | undefined)?.connected ?? false;
+
   const pages = approvedPages as ApprovedPage[];
   const allSelected = pages.length > 0 && selectedIds.size === pages.length;
 
   function toggleAll() {
     if (allSelected) {
       setSelectedIds(new Set());
+      setTweetText("");
     } else {
-      setSelectedIds(new Set(pages.map((p) => p.id)));
+      const next = new Set(pages.map((p) => p.id));
+      setSelectedIds(next);
+      setTweetText(buildDefaultTweet(pages));
     }
   }
 
@@ -499,18 +530,32 @@ function PublishTab() {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      const selectedPages = pages.filter((p) => next.has(p.id));
+      setTweetText(buildDefaultTweet(selectedPages));
       return next;
     });
   }
 
+  const xPostMutation = useMutation({
+    mutationFn: (text: string) => rpc.postToX({ tweetText: text }),
+    onSuccess: (result) => {
+      const r = result as { tweetId: string; text: string };
+      setXPostStatus(`✓ Posted to X — tweet ID: ${r.tweetId}`);
+    },
+    onError: (e: Error) => setXPostStatus(`✗ X post failed: ${e.message}`),
+  });
+
   const publishMutation = useMutation({
     mutationFn: (pageIds: string[]) => rpc.publishPages({ pageIds }),
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       const r = result as { published: number; indexNowSubmitted: boolean; indexNowError: string | null };
       setPublishResult(r);
       setSelectedIds(new Set());
       qc.invalidateQueries({ queryKey: ["approved-unpublished"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
+      if (postToXEnabled && tweetText.trim()) {
+        xPostMutation.mutate(tweetText.trim());
+      }
     },
   });
 
@@ -706,6 +751,105 @@ function PublishTab() {
               Google Search Console
             </a>.
           </p>
+        </CardContent>
+      </Card>
+
+      {/* Section D: Post to X */}
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-sm text-white">Post to X</CardTitle>
+              <CardDescription className="text-xs text-zinc-500">
+                Auto-tweet when publishing pages — drives traffic and social signals
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${xConnected ? "bg-green-900/30 border-green-700 text-green-400" : "bg-zinc-800 border-zinc-700 text-zinc-500"}`}>
+                {xConnected ? "Connected" : "Not configured"}
+              </span>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {!xConnected ? (
+            <div className="bg-zinc-800/60 border border-zinc-700 rounded-lg p-3 space-y-1.5">
+              <p className="text-xs text-zinc-400 font-medium">To connect your X account:</p>
+              <ol className="text-xs text-zinc-500 space-y-1 list-decimal list-inside">
+                <li>Go to developer.x.com and create an app with Read + Write permissions</li>
+                <li>Generate Access Token & Secret under "Keys and tokens"</li>
+                <li>Add to environment variables: <code className="text-zinc-300 bg-zinc-700 px-1 rounded">X_API_KEY</code>, <code className="text-zinc-300 bg-zinc-700 px-1 rounded">X_API_SECRET</code>, <code className="text-zinc-300 bg-zinc-700 px-1 rounded">X_ACCESS_TOKEN</code>, <code className="text-zinc-300 bg-zinc-700 px-1 rounded">X_ACCESS_TOKEN_SECRET</code></li>
+              </ol>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox
+                  checked={postToXEnabled}
+                  onCheckedChange={(v) => setPostToXEnabled(!!v)}
+                  className="border-zinc-600"
+                />
+                <span className="text-xs text-zinc-300">Post to X after publishing selected pages</span>
+              </label>
+
+              {postToXEnabled && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-zinc-400">Tweet text</Label>
+                    <span className={`text-xs font-mono ${tweetText.length > 260 ? "text-red-400" : "text-zinc-500"}`}>
+                      {tweetText.length}/280
+                    </span>
+                  </div>
+                  <Textarea
+                    value={tweetText}
+                    onChange={(e) => setTweetText(e.target.value)}
+                    rows={3}
+                    placeholder="Select pages above to auto-generate tweet text, or write your own…"
+                    className="bg-zinc-800 border-zinc-700 text-zinc-200 text-xs font-mono resize-none"
+                  />
+                  <p className="text-xs text-zinc-600">
+                    Tweet fires automatically after the Publish button. Select pages first to generate a preview.
+                  </p>
+                </div>
+              )}
+
+              {/* Manual post */}
+              <Separator className="bg-zinc-800" />
+              <div className="space-y-2">
+                <p className="text-xs text-zinc-500">Or post a standalone tweet now:</p>
+                <div className="flex gap-2">
+                  <Textarea
+                    id="manual-tweet"
+                    rows={2}
+                    placeholder="Write a tweet…"
+                    className="flex-1 bg-zinc-800 border-zinc-700 text-zinc-200 text-xs font-mono resize-none"
+                    onChange={(e) => {
+                      const el = e.currentTarget;
+                      el.dataset.value = e.target.value;
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    className="self-end bg-zinc-700 hover:bg-zinc-600 text-white shrink-0"
+                    disabled={xPostMutation.isPending}
+                    onClick={() => {
+                      const el = document.getElementById("manual-tweet") as HTMLTextAreaElement | null;
+                      const text = el?.value?.trim();
+                      if (text) xPostMutation.mutate(text);
+                    }}
+                  >
+                    {xPostMutation.isPending ? "Posting…" : "Post"}
+                  </Button>
+                </div>
+              </div>
+
+              {xPostStatus && (
+                <div className={`text-xs font-mono px-3 py-2 rounded border ${xPostStatus.startsWith("✓") ? "bg-green-950/40 border-green-800 text-green-400" : "bg-red-950/40 border-red-800 text-red-400"}`}>
+                  {xPostStatus}
+                </div>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

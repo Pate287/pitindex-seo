@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { TEXAS_CITIES, BBQ_CUTS, PITINDEX_ANCHOR_RESTAURANTS } from "@/lib/texas-cities";
 import { mcp } from "@adaptive-ai/sdk/server";
 import FirecrawlApp from "@mendable/firecrawl-js";
+import { createHmac } from "crypto";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -717,4 +718,95 @@ export async function getApprovedUnpublished(input?: { limit?: number }) {
       createdAt: true,
     },
   });
+}
+
+// ─── X (Twitter) Integration ──────────────────────────────────────────────────
+
+function percentEncode(str: string): string {
+  return encodeURIComponent(str).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function buildXOAuthHeader(
+  method: string,
+  url: string,
+  apiKey: string,
+  apiSecret: string,
+  accessToken: string,
+  accessTokenSecret: string,
+): string {
+  const nonce = Math.random().toString(36).substring(2) + Date.now().toString(36);
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+
+  const oauthParams: Record<string, string> = {
+    oauth_consumer_key: apiKey,
+    oauth_nonce: nonce,
+    oauth_signature_method: "HMAC-SHA1",
+    oauth_timestamp: timestamp,
+    oauth_token: accessToken,
+    oauth_version: "1.0",
+  };
+
+  // Signature base string uses only OAuth params (JSON body is excluded per OAuth 1.0a spec)
+  const sortedParams = Object.keys(oauthParams)
+    .sort()
+    .map((k) => `${percentEncode(k)}=${percentEncode(oauthParams[k])}`)
+    .join("&");
+
+  const signatureBaseString = [method.toUpperCase(), percentEncode(url), percentEncode(sortedParams)].join("&");
+  const signingKey = `${percentEncode(apiSecret)}&${percentEncode(accessTokenSecret)}`;
+  const signature = createHmac("sha1", signingKey).update(signatureBaseString).digest("base64");
+
+  oauthParams["oauth_signature"] = signature;
+
+  return (
+    "OAuth " +
+    Object.keys(oauthParams)
+      .sort()
+      .map((k) => `${percentEncode(k)}="${percentEncode(oauthParams[k])}"`)
+      .join(", ")
+  );
+}
+
+/**
+ * Check whether X credentials are configured.
+ */
+export async function getXAccountStatus() {
+  const { X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET } = env;
+  const connected = !!(X_API_KEY && X_API_SECRET && X_ACCESS_TOKEN && X_ACCESS_TOKEN_SECRET);
+  return { connected };
+}
+
+/**
+ * Post a single tweet to X (Twitter).
+ * Requires X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET env vars.
+ */
+export async function postToX(input: { tweetText: string }) {
+  const { X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET } = env;
+
+  if (!X_API_KEY || !X_API_SECRET || !X_ACCESS_TOKEN || !X_ACCESS_TOKEN_SECRET) {
+    throw new Error(
+      "X API credentials not configured. Set X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, and X_ACCESS_TOKEN_SECRET in environment variables.",
+    );
+  }
+
+  const text = input.tweetText.slice(0, 280); // X character limit
+  const apiUrl = "https://api.twitter.com/2/tweets";
+  const authHeader = buildXOAuthHeader("POST", apiUrl, X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET);
+
+  const response = await fetch(apiUrl, {
+    method: "POST",
+    headers: {
+      Authorization: authHeader,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ text }),
+  });
+
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(`X API error ${response.status}: ${body}`);
+  }
+
+  const data = (await response.json()) as { data: { id: string; text: string } };
+  return { tweetId: data.data.id, text: data.data.text };
 }
