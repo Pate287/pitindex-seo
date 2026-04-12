@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 
 type Page = {
   id: string;
@@ -753,6 +754,382 @@ function RestaurantsTab() {
   );
 }
 
+// ─── Sniper Bot Tab ───────────────────────────────────────────────────────────
+
+type BotConfig = {
+  id: number;
+  enabled: boolean;
+  buyAmountUsd: number;
+  minMarketCap: number;
+  maxMarketCap: number;
+  minLiquidityUsd: number;
+  maxTokenAgeHours: number;
+  pollIntervalSec: number;
+};
+
+type SniperTrade = {
+  id: number;
+  tokenAddress: string;
+  tokenSymbol: string;
+  tokenName: string;
+  chain: string;
+  marketCapUsd: number;
+  liquidityUsd: number;
+  buyAmountUsd: number;
+  txId: string | null;
+  status: string;
+  error: string | null;
+  createdAt: Date | string;
+};
+
+type BlacklistEntry = {
+  id: number;
+  tokenAddress: string;
+  reason: string | null;
+  createdAt: Date | string;
+};
+
+type BotStatus = {
+  running: boolean;
+  tradesTotal: number;
+  tradesSuccess: number;
+  lastScanAt: Date | string | null;
+};
+
+function TradeBadge({ status }: { status: string }) {
+  const variants: Record<string, string> = {
+    pending: "bg-yellow-500/20 text-yellow-400 border-yellow-500/30",
+    success: "bg-green-500/20 text-green-400 border-green-500/30",
+    failed: "bg-red-500/20 text-red-400 border-red-500/30",
+  };
+  return (
+    <span className={`px-2 py-0.5 rounded text-xs font-medium border ${variants[status] ?? "bg-zinc-700 text-zinc-300"}`}>
+      {status}
+    </span>
+  );
+}
+
+function SniperBotTab() {
+  const qc = useQueryClient();
+  const [newBlacklistAddr, setNewBlacklistAddr] = useState("");
+  const [newBlacklistReason, setNewBlacklistReason] = useState("");
+
+  const { data: config, isLoading: configLoading } = useQuery<BotConfig>({
+    queryKey: ["botConfig"],
+    queryFn: () => rpc.getBotConfig() as Promise<BotConfig>,
+    refetchInterval: 5000,
+  });
+
+  const { data: status } = useQuery<BotStatus>({
+    queryKey: ["botStatus"],
+    queryFn: () => rpc.getBotStatus() as Promise<BotStatus>,
+    refetchInterval: 5000,
+  });
+
+  const { data: trades = [] } = useQuery<SniperTrade[]>({
+    queryKey: ["botTrades"],
+    queryFn: () => rpc.getBotTrades(50) as Promise<SniperTrade[]>,
+    refetchInterval: 5000,
+  });
+
+  const { data: blacklist = [] } = useQuery<BlacklistEntry[]>({
+    queryKey: ["tokenBlacklist"],
+    queryFn: () => rpc.getTokenBlacklist() as Promise<BlacklistEntry[]>,
+  });
+
+  const updateConfig = useMutation({
+    mutationFn: (patch: Partial<BotConfig>) => rpc.updateBotConfig(patch),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["botConfig"] }),
+  });
+
+  const deleteTrade = useMutation({
+    mutationFn: (id: number) => rpc.deleteTrade(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["botTrades"] }),
+  });
+
+  const addBlacklist = useMutation({
+    mutationFn: ({ addr, reason }: { addr: string; reason?: string }) =>
+      rpc.blacklistToken(addr, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tokenBlacklist"] });
+      setNewBlacklistAddr("");
+      setNewBlacklistReason("");
+    },
+  });
+
+  const [draftConfig, setDraftConfig] = useState<Partial<BotConfig>>({});
+
+  const effectiveConfig = { ...config, ...draftConfig } as BotConfig;
+
+  const successRate =
+    (status?.tradesTotal ?? 0) > 0
+      ? Math.round(((status?.tradesSuccess ?? 0) / (status?.tradesTotal ?? 1)) * 100)
+      : 0;
+
+  if (configLoading) {
+    return <div className="text-zinc-500 text-sm py-8 text-center">Loading bot config…</div>;
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Status bar */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3 text-center">
+          <div className="flex items-center justify-center gap-1.5">
+            <span className={`w-2 h-2 rounded-full ${status?.running ? "bg-green-500 animate-pulse" : "bg-zinc-600"}`} />
+            <span className={`text-sm font-semibold ${status?.running ? "text-green-400" : "text-zinc-400"}`}>
+              {status?.running ? "Running" : "Stopped"}
+            </span>
+          </div>
+          <div className="text-xs text-zinc-500 mt-0.5">Bot Status</div>
+        </div>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3 text-center">
+          <div className="text-2xl font-bold tabular-nums text-white">{status?.tradesTotal ?? 0}</div>
+          <div className="text-xs text-zinc-500 mt-0.5">Total Trades</div>
+        </div>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3 text-center">
+          <div className="text-2xl font-bold tabular-nums text-green-400">{successRate}%</div>
+          <div className="text-xs text-zinc-500 mt-0.5">Success Rate</div>
+        </div>
+        <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-3 text-center">
+          <div className="text-xs font-mono text-zinc-300 mt-1">
+            {status?.lastScanAt ? new Date(status.lastScanAt).toLocaleTimeString() : "Never"}
+          </div>
+          <div className="text-xs text-zinc-500 mt-0.5">Last Scan</div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Config panel */}
+        <Card className="bg-zinc-900 border-zinc-800 md:col-span-1">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-white">Bot Configuration</CardTitle>
+            <CardDescription className="text-xs text-zinc-500">
+              Solana memecoin sniper · Powered by Minara
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <Label className="text-zinc-300 text-sm">Enable Bot</Label>
+              <Switch
+                checked={effectiveConfig.enabled}
+                onCheckedChange={(val) => {
+                  setDraftConfig((d) => ({ ...d, enabled: val }));
+                  updateConfig.mutate({ enabled: val });
+                }}
+              />
+            </div>
+
+            <Separator className="bg-zinc-800" />
+
+            <div className="space-y-1">
+              <Label className="text-zinc-400 text-xs">Buy Amount (USD)</Label>
+              <Input
+                type="number"
+                min={0.01}
+                step={0.01}
+                value={draftConfig.buyAmountUsd ?? config?.buyAmountUsd ?? 1}
+                onChange={(e) => setDraftConfig((d) => ({ ...d, buyAmountUsd: parseFloat(e.target.value) }))}
+                className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-zinc-400 text-xs">Min Market Cap ($)</Label>
+                <Input
+                  type="number"
+                  value={draftConfig.minMarketCap ?? config?.minMarketCap ?? 13000}
+                  onChange={(e) => setDraftConfig((d) => ({ ...d, minMarketCap: parseFloat(e.target.value) }))}
+                  className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-zinc-400 text-xs">Max Market Cap ($)</Label>
+                <Input
+                  type="number"
+                  value={draftConfig.maxMarketCap ?? config?.maxMarketCap ?? 20000}
+                  onChange={(e) => setDraftConfig((d) => ({ ...d, maxMarketCap: parseFloat(e.target.value) }))}
+                  className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-zinc-400 text-xs">Min Liquidity (USD)</Label>
+              <Input
+                type="number"
+                value={draftConfig.minLiquidityUsd ?? config?.minLiquidityUsd ?? 5000}
+                onChange={(e) => setDraftConfig((d) => ({ ...d, minLiquidityUsd: parseFloat(e.target.value) }))}
+                className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-zinc-400 text-xs">Max Token Age (hrs)</Label>
+                <Input
+                  type="number"
+                  value={draftConfig.maxTokenAgeHours ?? config?.maxTokenAgeHours ?? 24}
+                  onChange={(e) => setDraftConfig((d) => ({ ...d, maxTokenAgeHours: parseFloat(e.target.value) }))}
+                  className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-zinc-400 text-xs">Poll Interval (sec)</Label>
+                <Input
+                  type="number"
+                  min={10}
+                  value={draftConfig.pollIntervalSec ?? config?.pollIntervalSec ?? 30}
+                  onChange={(e) => setDraftConfig((d) => ({ ...d, pollIntervalSec: parseInt(e.target.value) }))}
+                  className="bg-zinc-800 border-zinc-700 text-white text-sm h-8"
+                />
+              </div>
+            </div>
+
+            <Button
+              size="sm"
+              className="w-full bg-orange-600 hover:bg-orange-700 text-white"
+              onClick={() => {
+                updateConfig.mutate(draftConfig);
+                setDraftConfig({});
+              }}
+              disabled={Object.keys(draftConfig).length === 0 || updateConfig.isPending}
+            >
+              {updateConfig.isPending ? "Saving…" : "Save Config"}
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* Trade feed */}
+        <Card className="bg-zinc-900 border-zinc-800 md:col-span-2">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-white">Live Trade Feed</CardTitle>
+            <CardDescription className="text-xs text-zinc-500">
+              Auto-refreshes every 5 seconds · {trades.length} trades recorded
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            <ScrollArea className="h-[420px]">
+              {trades.length === 0 ? (
+                <div className="text-zinc-500 text-sm text-center py-12">
+                  No trades yet. Enable the bot to start sniping.
+                </div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-zinc-900 border-b border-zinc-800">
+                    <tr>
+                      <th className="text-left text-zinc-500 font-medium px-4 py-2">Token</th>
+                      <th className="text-right text-zinc-500 font-medium px-3 py-2">MC</th>
+                      <th className="text-right text-zinc-500 font-medium px-3 py-2">Amount</th>
+                      <th className="text-center text-zinc-500 font-medium px-3 py-2">Status</th>
+                      <th className="text-right text-zinc-500 font-medium px-3 py-2">Time</th>
+                      <th className="px-3 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map((t) => (
+                      <tr key={t.id} className="border-b border-zinc-800/60 hover:bg-zinc-800/30">
+                        <td className="px-4 py-2">
+                          <div className="font-mono font-semibold text-white">{t.tokenSymbol}</div>
+                          <div className="text-zinc-500 text-[10px] truncate max-w-[120px]">{t.tokenAddress}</div>
+                        </td>
+                        <td className="text-right px-3 py-2 text-zinc-300 tabular-nums">
+                          ${t.marketCapUsd.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        </td>
+                        <td className="text-right px-3 py-2 text-zinc-300 tabular-nums">
+                          ${t.buyAmountUsd.toFixed(2)}
+                        </td>
+                        <td className="text-center px-3 py-2">
+                          <TradeBadge status={t.status} />
+                          {t.error && (
+                            <div className="text-[10px] text-red-400 mt-0.5 max-w-[100px] truncate" title={t.error}>
+                              {t.error}
+                            </div>
+                          )}
+                        </td>
+                        <td className="text-right px-3 py-2 text-zinc-500 whitespace-nowrap">
+                          {new Date(t.createdAt).toLocaleTimeString()}
+                        </td>
+                        <td className="px-3 py-2">
+                          <button
+                            onClick={() => deleteTrade.mutate(t.id)}
+                            className="text-zinc-600 hover:text-red-400 transition-colors"
+                            title="Remove trade"
+                          >
+                            ×
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </ScrollArea>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Blacklist */}
+      <Card className="bg-zinc-900 border-zinc-800">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm text-white">Token Blacklist</CardTitle>
+          <CardDescription className="text-xs text-zinc-500">
+            Tokens on this list will never be bought
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-2">
+            <Input
+              placeholder="Token address (e.g. DezX...)"
+              value={newBlacklistAddr}
+              onChange={(e) => setNewBlacklistAddr(e.target.value)}
+              className="bg-zinc-800 border-zinc-700 text-white text-sm h-8 font-mono"
+            />
+            <Input
+              placeholder="Reason (optional)"
+              value={newBlacklistReason}
+              onChange={(e) => setNewBlacklistReason(e.target.value)}
+              className="bg-zinc-800 border-zinc-700 text-white text-sm h-8 max-w-48"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-zinc-700 text-zinc-300 h-8"
+              disabled={!newBlacklistAddr.trim() || addBlacklist.isPending}
+              onClick={() =>
+                addBlacklist.mutate({
+                  addr: newBlacklistAddr.trim(),
+                  reason: newBlacklistReason.trim() || undefined,
+                })
+              }
+            >
+              Add
+            </Button>
+          </div>
+          {blacklist.length > 0 && (
+            <ScrollArea className="h-32">
+              <table className="w-full text-xs">
+                <tbody>
+                  {blacklist.map((b) => (
+                    <tr key={b.id} className="border-b border-zinc-800/60">
+                      <td className="py-1.5 font-mono text-zinc-300 truncate max-w-xs">{b.tokenAddress}</td>
+                      <td className="py-1.5 text-zinc-500">{b.reason ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </ScrollArea>
+          )}
+          {blacklist.length === 0 && (
+            <p className="text-zinc-600 text-xs">No tokens blacklisted.</p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export default function App() {
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["stats"],
@@ -794,6 +1171,9 @@ export default function App() {
             <TabsTrigger value="publish" className="data-[state=active]:bg-zinc-800 data-[state=active]:text-white text-zinc-400 text-sm">
               Publish {stats && (stats as Stats).approved > 0 ? `(${(stats as Stats).approved})` : ""}
             </TabsTrigger>
+            <TabsTrigger value="sniper" className="data-[state=active]:bg-zinc-800 data-[state=active]:text-white text-zinc-400 text-sm">
+              Sniper Bot
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="pipeline">
@@ -810,6 +1190,10 @@ export default function App() {
 
           <TabsContent value="publish">
             <PublishTab />
+          </TabsContent>
+
+          <TabsContent value="sniper">
+            <SniperBotTab />
           </TabsContent>
         </Tabs>
       </div>

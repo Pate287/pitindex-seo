@@ -158,6 +158,42 @@ model ScrapeLog {
   rawData      String?  // JSON of raw scraped data
 }
 
+// ─── Sniper Bot ──────────────────────────────────────────────────────────────
+
+model BotConfig {
+  id                Int      @id @default(1)
+  enabled           Boolean  @default(false)
+  buyAmountUsd      Float    @default(1)
+  minMarketCap      Float    @default(13000)
+  maxMarketCap      Float    @default(20000)
+  minLiquidityUsd   Float    @default(5000)
+  maxTokenAgeHours  Float    @default(24)
+  pollIntervalSec   Int      @default(30)
+  updatedAt         DateTime @updatedAt
+}
+
+model SniperTrade {
+  id           Int      @id @default(autoincrement())
+  tokenAddress String
+  tokenSymbol  String
+  tokenName    String
+  chain        String   @default("solana")
+  marketCapUsd Float
+  liquidityUsd Float
+  buyAmountUsd Float
+  txId         String?
+  status       String   @default("pending")  // pending | success | failed
+  error        String?
+  createdAt    DateTime @default(now())
+}
+
+model TokenBlacklist {
+  id           Int      @id @default(autoincrement())
+  tokenAddress String   @unique
+  reason       String?
+  createdAt    DateTime @default(now())
+}
+
 // Generation job queue
 model GenerationJob {
   id          String   @id @default(cuid())

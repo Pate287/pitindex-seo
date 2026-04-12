@@ -151,6 +151,82 @@ export declare function seedAnchorData(): Promise<{
 	citiesCreated: number;
 	restaurantsCreated: number;
 }>;
+export declare function getBotConfig(): Promise<{
+	id: number;
+	enabled: boolean;
+	buyAmountUsd: number;
+	minMarketCap: number;
+	maxMarketCap: number;
+	minLiquidityUsd: number;
+	maxTokenAgeHours: number;
+	pollIntervalSec: number;
+	updatedAt: Date;
+}>;
+export declare function updateBotConfig(patch: {
+	enabled?: boolean;
+	buyAmountUsd?: number;
+	minMarketCap?: number;
+	maxMarketCap?: number;
+	minLiquidityUsd?: number;
+	maxTokenAgeHours?: number;
+	pollIntervalSec?: number;
+}): Promise<{
+	id: number;
+	enabled: boolean;
+	buyAmountUsd: number;
+	minMarketCap: number;
+	maxMarketCap: number;
+	minLiquidityUsd: number;
+	maxTokenAgeHours: number;
+	pollIntervalSec: number;
+	updatedAt: Date;
+}>;
+export declare function getBotTrades(limit?: number): Promise<{
+	error: string | null;
+	txId: string | null;
+	id: number;
+	buyAmountUsd: number;
+	tokenAddress: string;
+	tokenSymbol: string;
+	tokenName: string;
+	chain: string;
+	marketCapUsd: number;
+	liquidityUsd: number;
+	status: string;
+	createdAt: Date;
+}[]>;
+export declare function getTokenBlacklist(): Promise<{
+	id: number;
+	tokenAddress: string;
+	createdAt: Date;
+	reason: string | null;
+}[]>;
+export declare function blacklistToken(tokenAddress: string, reason?: string): Promise<{
+	id: number;
+	tokenAddress: string;
+	createdAt: Date;
+	reason: string | null;
+}>;
+export declare function deleteTrade(id: number): Promise<{
+	error: string | null;
+	txId: string | null;
+	id: number;
+	buyAmountUsd: number;
+	tokenAddress: string;
+	tokenSymbol: string;
+	tokenName: string;
+	chain: string;
+	marketCapUsd: number;
+	liquidityUsd: number;
+	status: string;
+	createdAt: Date;
+}>;
+export declare function getBotStatus(): Promise<{
+	running: boolean;
+	tradesTotal: number;
+	tradesSuccess: number;
+	lastScanAt: Date | null;
+}>;
 export declare function scrapeTexasMonthly(): Promise<{
 	success: boolean;
 	jobId: string;
@@ -178,11 +254,11 @@ export declare function generateCutInCityPage(input: {
 	existing: boolean;
 	page: {
 		id: string;
-		slug: string;
-		createdAt: Date;
 		updatedAt: Date;
-		citySlug: string | null;
 		status: string;
+		createdAt: Date;
+		slug: string;
+		citySlug: string | null;
 		restaurantId: string | null;
 		pageType: string;
 		urlPath: string;
@@ -211,11 +287,11 @@ export declare function generateDeliveryCityPage(input: {
 	existing: boolean;
 	page: {
 		id: string;
-		slug: string;
-		createdAt: Date;
 		updatedAt: Date;
-		citySlug: string | null;
 		status: string;
+		createdAt: Date;
+		slug: string;
+		citySlug: string | null;
 		restaurantId: string | null;
 		pageType: string;
 		urlPath: string;
@@ -264,11 +340,11 @@ export declare function getReviewQueue(input?: {
 	limit?: number;
 }): Promise<{
 	id: string;
-	slug: string;
-	createdAt: Date;
 	updatedAt: Date;
-	citySlug: string | null;
 	status: string;
+	createdAt: Date;
+	slug: string;
+	citySlug: string | null;
 	restaurantId: string | null;
 	pageType: string;
 	urlPath: string;
@@ -295,11 +371,11 @@ export declare function approvePage(input: {
 	notes?: string;
 }): Promise<{
 	id: string;
-	slug: string;
-	createdAt: Date;
 	updatedAt: Date;
-	citySlug: string | null;
 	status: string;
+	createdAt: Date;
+	slug: string;
+	citySlug: string | null;
 	restaurantId: string | null;
 	pageType: string;
 	urlPath: string;
@@ -326,11 +402,11 @@ export declare function rejectPage(input: {
 	notes?: string;
 }): Promise<{
 	id: string;
-	slug: string;
-	createdAt: Date;
 	updatedAt: Date;
-	citySlug: string | null;
 	status: string;
+	createdAt: Date;
+	slug: string;
+	citySlug: string | null;
 	restaurantId: string | null;
 	pageType: string;
 	urlPath: string;
@@ -359,11 +435,11 @@ export declare function updatePageContent(input: {
 	metaDescription?: string;
 }): Promise<{
 	id: string;
-	slug: string;
-	createdAt: Date;
 	updatedAt: Date;
-	citySlug: string | null;
 	status: string;
+	createdAt: Date;
+	slug: string;
+	citySlug: string | null;
 	restaurantId: string | null;
 	pageType: string;
 	urlPath: string;
@@ -399,10 +475,10 @@ export declare function getPageStats(): Promise<{
 	})[];
 	recentJobs: {
 		id: string;
-		createdAt: Date;
 		updatedAt: Date;
-		jobType: string;
 		status: string;
+		createdAt: Date;
+		jobType: string;
 		progress: number;
 		total: number;
 		errorMessage: string | null;
@@ -413,17 +489,17 @@ export declare function getRestaurants(input?: {
 	limit?: number;
 	city?: string;
 }): Promise<{
+	id: string;
+	updatedAt: Date;
+	name: string;
+	createdAt: Date;
 	brisketPrice: number | null;
 	ribsPrice: number | null;
 	pulledPorkPrice: number | null;
 	turkeyPrice: number | null;
 	sausagePrice: number | null;
-	id: string;
-	name: string;
 	slug: string;
 	region: string;
-	createdAt: Date;
-	updatedAt: Date;
 	city: string;
 	citySlug: string;
 	address: string | null;
@@ -465,8 +541,8 @@ export declare function getScrapeLogs(input?: {
 }): Promise<{
 	url: string;
 	id: string;
-	createdAt: Date;
 	status: string;
+	createdAt: Date;
 	errorMessage: string | null;
 	source: string;
 	restaurantId: string | null;
@@ -477,11 +553,11 @@ export declare function getPagePreview(input: {
 	pageId: string;
 }): Promise<{
 	id: string;
-	slug: string;
-	createdAt: Date;
 	updatedAt: Date;
-	citySlug: string | null;
 	status: string;
+	createdAt: Date;
+	slug: string;
+	citySlug: string | null;
 	restaurantId: string | null;
 	pageType: string;
 	urlPath: string;
@@ -559,8 +635,8 @@ export declare function getApprovedUnpublished(input?: {
 	limit?: number;
 }): Promise<{
 	id: string;
-	slug: string;
 	createdAt: Date;
+	slug: string;
 	citySlug: string | null;
 	pageType: string;
 	urlPath: string;

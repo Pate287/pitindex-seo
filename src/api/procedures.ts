@@ -1,5 +1,6 @@
 import { db } from "@/api/db";
 import { env } from "@/lib/env";
+import { getBotStats } from "@/api/sniper";
 import { TEXAS_CITIES, BBQ_CUTS, PITINDEX_ANCHOR_RESTAURANTS } from "@/lib/texas-cities";
 import { mcp } from "@adaptive-ai/sdk/server";
 import FirecrawlApp from "@mendable/firecrawl-js";
@@ -96,6 +97,67 @@ export async function seedAnchorData() {
   }
 
   return { citiesCreated, restaurantsCreated };
+}
+
+// ─── Sniper Bot ───────────────────────────────────────────────────────────────
+
+export async function getBotConfig() {
+  let config = await db.botConfig.findUnique({ where: { id: 1 } });
+  if (!config) {
+    config = await db.botConfig.create({ data: { id: 1 } });
+  }
+  return config;
+}
+
+export async function updateBotConfig(patch: {
+  enabled?: boolean;
+  buyAmountUsd?: number;
+  minMarketCap?: number;
+  maxMarketCap?: number;
+  minLiquidityUsd?: number;
+  maxTokenAgeHours?: number;
+  pollIntervalSec?: number;
+}) {
+  const config = await db.botConfig.upsert({
+    where: { id: 1 },
+    update: patch,
+    create: { id: 1, ...patch },
+  });
+  return config;
+}
+
+export async function getBotTrades(limit = 50) {
+  return db.sniperTrade.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+}
+
+export async function getTokenBlacklist() {
+  return db.tokenBlacklist.findMany({ orderBy: { createdAt: "desc" } });
+}
+
+export async function blacklistToken(tokenAddress: string, reason?: string) {
+  return db.tokenBlacklist.upsert({
+    where: { tokenAddress },
+    update: { reason: reason ?? null },
+    create: { tokenAddress, reason: reason ?? null },
+  });
+}
+
+export async function deleteTrade(id: number) {
+  return db.sniperTrade.delete({ where: { id } });
+}
+
+export async function getBotStatus() {
+  const { lastScanAt, tradesTotal, tradesSuccess } = getBotStats();
+  const config = await db.botConfig.findUnique({ where: { id: 1 } });
+  return {
+    running: config?.enabled ?? false,
+    tradesTotal,
+    tradesSuccess,
+    lastScanAt,
+  };
 }
 
 // ─── Firecrawl Pipeline ───────────────────────────────────────────────────────

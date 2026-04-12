@@ -21,6 +21,7 @@ initializeServerEnvironment({
 
 // Import these after initializing the environment
 const { procedures, jobs } = await import("@/api");
+const { startSniperLoop } = await import("@/api/sniper");
 
 const app = new Hono();
 
@@ -30,3 +31,5 @@ serve({
   fetch: app.fetch,
   port: Number(env.PORT) + 1,
 });
+
+startSniperLoop();
