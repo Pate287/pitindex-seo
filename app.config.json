@@ -3,6 +3,10 @@
     {
       "name": "dailyAiTweet",
       "schedule": "35 22 * * *"
+    },
+    {
+      "name": "dailyAiTweet2",
+      "schedule": "45 22 * * *"
     }
   ],
   "events": [],

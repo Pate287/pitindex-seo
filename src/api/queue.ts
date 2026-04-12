@@ -6,24 +6,15 @@ import {
 import { mcp } from "@adaptive-ai/sdk/server";
 import { postToX, getXAccountStatus } from "@/api/procedures";
 
-// Define all job handlers here
-export const jobs = {
-  debug: async (payload: { info: string }, job: Job) => {
-    console.debug(`Debug handler info: ${payload.info}, job id: ${job.id}`);
-  },
+async function generateAndPostAiTweet(jobId: string) {
+  const { connected } = await getXAccountStatus();
+  if (!connected) {
+    console.warn(`[aiTweet:${jobId}] X credentials not configured — skipping`);
+    return;
+  }
 
-  dailyAiTweet: async (_payload: Record<string, never>, job: Job) => {
-    console.log(`[dailyAiTweet] Running job ${job.id}`);
-
-    const { connected } = await getXAccountStatus();
-    if (!connected) {
-      console.warn("[dailyAiTweet] X credentials not configured — skipping");
-      return;
-    }
-
-    // Use Claude to generate a fresh, topical AI business tweet
-    const result = await mcp.promptAgent({
-      message: `Write a single tweet (under 260 characters, no hashtags unless naturally fitting) about AI business or AI integrations.
+  const result = await mcp.promptAgent({
+    message: `Write a single tweet (under 260 characters, no hashtags unless naturally fitting) about AI business or AI integrations.
 
 Topics to choose from at random:
 - How businesses are using AI APIs to automate workflows
@@ -39,20 +30,36 @@ Topics to choose from at random:
 Tone: Direct, knowledgeable, slightly opinionated — like a well-informed operator, not a hype merchant. No fluff. No "As an AI". Today's date: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}.
 
 Return JSON with a single "tweet" field containing the tweet text.`,
-      outputJsonSchema: {
-        type: "object",
-        properties: {
-          tweet: { type: "string", description: "Tweet text, under 260 characters" },
-        },
-        required: ["tweet"],
+    outputJsonSchema: {
+      type: "object",
+      properties: {
+        tweet: { type: "string", description: "Tweet text, under 260 characters" },
       },
-    });
+      required: ["tweet"],
+    },
+  });
 
-    const { tweet } = result.response as { tweet: string };
-    console.log(`[dailyAiTweet] Generated tweet: ${tweet}`);
+  const { tweet } = result.response as { tweet: string };
+  console.log(`[aiTweet:${jobId}] Generated: ${tweet}`);
 
-    const posted = await postToX({ tweetText: tweet });
-    console.log(`[dailyAiTweet] Posted tweet ID: ${posted.tweetId}`);
+  const posted = await postToX({ tweetText: tweet });
+  console.log(`[aiTweet:${jobId}] Posted tweet ID: ${posted.tweetId}`);
+}
+
+// Define all job handlers here
+export const jobs = {
+  debug: async (payload: { info: string }, job: Job) => {
+    console.debug(`Debug handler info: ${payload.info}, job id: ${job.id}`);
+  },
+
+  // 4:35 PM CT daily
+  dailyAiTweet: async (_payload: Record<string, never>, job: Job) => {
+    await generateAndPostAiTweet(job.id);
+  },
+
+  // 4:45 PM CT daily
+  dailyAiTweet2: async (_payload: Record<string, never>, job: Job) => {
+    await generateAndPostAiTweet(job.id);
   },
 } satisfies QueueHandlers;
 
