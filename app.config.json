@@ -1,5 +1,10 @@
 {
-  "crons": [],
+  "crons": [
+    {
+      "name": "dailyAiTweet",
+      "schedule": "35 22 * * *"
+    }
+  ],
   "events": [],
   "webhooks": []
 }
